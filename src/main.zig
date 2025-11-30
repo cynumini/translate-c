@@ -99,6 +99,8 @@ pub const usage =
     \\  -fno-keep-macro-literals    Do not preserve macro names for literals
     \\  -fdefault-init              Default initialize struct fields
     \\  -fno-default-init           (default) Do not default initialize struct fields
+    \\  -fsource-loc-comments       Emit doc comments with decl source locations
+    \\  -fno-source-loc-comments    (default) Do not emit source location comments
     \\
     \\
 ;
@@ -111,6 +113,7 @@ fn translate(d: *aro.Driver, tc: *aro.Toolchain, args: [][:0]u8) !void {
     var func_bodies = true;
     var keep_macro_literals = true;
     var default_init = false;
+    var source_loc_comments = false;
 
     const aro_args = args: {
         var i: usize = 0;
@@ -149,6 +152,10 @@ fn translate(d: *aro.Driver, tc: *aro.Toolchain, args: [][:0]u8) !void {
                 default_init = true;
             } else if (mem.eql(u8, arg, "-fno-default-init")) {
                 default_init = false;
+            } else if (mem.eql(u8, arg, "-fsource-loc-comments")) {
+                source_loc_comments = true;
+            } else if (mem.eql(u8, arg, "-fno-source-loc-comments")) {
+                source_loc_comments = false;
             } else {
                 i += 1;
             }
@@ -240,6 +247,7 @@ fn translate(d: *aro.Driver, tc: *aro.Toolchain, args: [][:0]u8) !void {
         .func_bodies = func_bodies,
         .keep_macro_literals = keep_macro_literals,
         .default_init = default_init,
+        .source_loc_comments = source_loc_comments,
     });
     defer gpa.free(rendered_zig);
 

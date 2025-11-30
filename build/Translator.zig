@@ -59,6 +59,8 @@ pub const Options = struct {
     keep_macro_literals: ?bool = null,
     /// Should struct fields be default initalized.
     default_init: ?bool = null,
+    /// Should we emit doc comments with decl source locations
+    source_loc_comments: ?bool = null,
 };
 
 pub fn init(translate_c_dep: *Build.Dependency, options: Options) Translator {
@@ -159,6 +161,7 @@ pub fn initInner(
     addFlag(run, "func-bodies", options.func_bodies);
     addFlag(run, "keep-macro-literals", options.keep_macro_literals);
     addFlag(run, "default-init", options.default_init);
+    addFlag(run, "source-loc-comments", options.source_loc_comments);
 
     return .{
         .output_file = output_file,

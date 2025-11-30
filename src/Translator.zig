@@ -81,6 +81,8 @@ func_bodies: bool,
 keep_macro_literals: bool,
 /// Should struct fields be default initialized.
 default_init: bool,
+/// Should we emit comments with decl source locations
+source_loc_comments: bool,
 
 gpa: mem.Allocator,
 arena: mem.Allocator,
@@ -221,6 +223,17 @@ fn warn(t: *Translator, scope: *Scope, tok_idx: TokenIndex, comptime format: []c
     try scope.appendNode(try ZigTag.warning.create(t.arena, value));
 }
 
+fn addTranslatedFrom(t: *Translator, scope: *Scope, tok_idx: TokenIndex) Error!void {
+    if (!t.source_loc_comments) return;
+
+    const loc = t.tree.tokens.items(.loc)[tok_idx];
+    const str = try t.locStr(loc);
+    const prefix = if (scope.id == .root) "\n///" else "\n//";
+    const location_comment = try std.fmt.allocPrint(t.arena, "{s} Translated from: {s}", .{ prefix, str });
+    const loc_node = try ZigTag.warning.create(t.arena, location_comment);
+    try scope.appendNode(loc_node);
+}
+
 pub const Options = struct {
     gpa: mem.Allocator,
     comp: *aro.Compilation,
@@ -231,6 +244,7 @@ pub const Options = struct {
     func_bodies: bool,
     keep_macro_literals: bool,
     default_init: bool,
+    source_loc_comments: bool,
 };
 
 pub fn translate(options: Options) mem.Allocator.Error![]u8 {
@@ -251,6 +265,7 @@ pub fn translate(options: Options) mem.Allocator.Error![]u8 {
         .func_bodies = options.func_bodies,
         .keep_macro_literals = options.keep_macro_literals,
         .default_init = options.default_init,
+        .source_loc_comments = options.source_loc_comments,
     };
     translator.global_scope.* = Scope.Root.init(&translator);
     defer {
@@ -420,14 +435,14 @@ fn transDecl(t: *Translator, scope: *Scope, decl: Node.Index) !void {
         },
 
         .struct_decl, .union_decl => |record_decl| {
-            try t.transRecordDecl(scope, record_decl.container_qt);
+            try t.transRecordDecl(scope, record_decl.container_qt, record_decl.name_or_kind_tok);
         },
 
         .struct_forward_decl, .union_forward_decl => |record_decl| {
             if (record_decl.definition) |some| {
                 return t.transDecl(scope, some);
             }
-            try t.transRecordDecl(scope, record_decl.container_qt);
+            try t.transRecordDecl(scope, record_decl.container_qt, record_decl.name_or_kind_tok);
         },
 
         .enum_decl => |enum_decl| {
@@ -540,7 +555,7 @@ fn mangleWeakGlobalName(t: *Translator, want_name: []const u8) Error![]const u8 
     return cur_name;
 }
 
-fn transRecordDecl(t: *Translator, scope: *Scope, record_qt: QualType) Error!void {
+fn transRecordDecl(t: *Translator, scope: *Scope, record_qt: QualType, source_loc: TokenIndex) Error!void {
     const base = record_qt.base(t.comp);
     const record_ty = switch (base.type) {
         .@"struct", .@"union" => |record_ty| record_ty,
@@ -725,7 +740,10 @@ fn transRecordDecl(t: *Translator, scope: *Scope, record_qt: QualType) Error!voi
         break :init ZigNode.initPayload(&container_payload.base);
     };
 
+    try t.addTranslatedFrom(scope, source_loc);
+
     const payload = try t.arena.create(ast.Payload.SimpleVarDecl);
+
     payload.* = .{
         .base = .{ .tag = if (is_pub) .pub_var_simple else .var_simple },
         .data = .{
@@ -1253,7 +1271,7 @@ fn transType(t: *Translator, scope: *Scope, qt: QualType, source_loc: TokenIndex
             if (!record_ty.isAnonymous(t.comp)) {
                 if (t.weak_global_names.contains(record_ty.name.lookup(t.comp))) trans_scope = &t.global_scope.base;
             }
-            try t.transRecordDecl(trans_scope, qt);
+            try t.transRecordDecl(trans_scope, qt, source_loc);
             const name = t.type_decls.get(record_ty.decl_node).?;
             return ZigTag.identifier.create(t.arena, name);
         },
@@ -1645,14 +1663,14 @@ fn transStmt(t: *Translator, scope: *Scope, stmt: Node.Index) TransError!ZigNode
             return ZigTag.declaration.init();
         },
         .struct_decl, .union_decl => |record_decl| {
-            try t.transRecordDecl(scope, record_decl.container_qt);
+            try t.transRecordDecl(scope, record_decl.container_qt, record_decl.name_or_kind_tok);
             return ZigTag.declaration.init();
         },
         .struct_forward_decl, .union_forward_decl => |record_decl| {
             if (record_decl.definition) |some| {
                 return t.transStmt(scope, some);
             }
-            try t.transRecordDecl(scope, record_decl.container_qt);
+            try t.transRecordDecl(scope, record_decl.container_qt, record_decl.name_or_kind_tok);
             return ZigTag.declaration.init();
         },
         .enum_decl => |enum_decl| {
