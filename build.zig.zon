@@ -5,12 +5,12 @@
 
     .fingerprint = 0x1c84f6455a54f043, // Changing this has security and trust implications.
 
-    .minimum_zig_version = "0.16.0-dev.2193+fc517bd01",
+    .minimum_zig_version = "0.16.0-dev.2261+d6b3dd25a",
 
     .dependencies = .{
         .aro = .{
-            .url = "git+https://github.com/Vexu/arocc#05b841c10ba8255efcfa9f8cb11269b094b1bd08",
-            .hash = "aro-0.0.0-JSD1Qv68NgCwFDaZ9HQKnj8EiYRfsktuSK-H4YC5rBBp",
+            .url = "git+https://github.com/Vexu/arocc#fc1653844bbd14e022e47c41ef0db3c463e9c8f8",
+            .hash = "aro-0.0.0-JSD1Qsq_NgCaAQScwFUW8ZBbm0TAoiEywgmg_BESkigM",
         },
     },
 
