@@ -640,6 +640,7 @@ pub const Payload = struct {
         base: Payload,
         data: struct {
             layout: enum { @"packed", @"extern", none },
+            backing_int: ?u64 = null,
             fields: []Field,
             decls: []Node,
         },
@@ -2233,6 +2234,17 @@ fn renderContainer(c: *Context, node: Node) !NodeIndex {
     else
         unreachable;
 
+    const backing_int_expr = if (payload.backing_int) |backing_int| blk: {
+        _ = try c.addToken(.l_paren, "(");
+        const arg_expr = try c.addNode(.{
+            .tag = .identifier,
+            .main_token = try c.addTokenFmt(.identifier, "u{d}", .{backing_int}),
+            .data = undefined,
+        });
+        _ = try c.addToken(.r_paren, ")");
+        break :blk arg_expr;
+    } else null;
+
     _ = try c.addToken(.l_brace, "{");
 
     const num_decls = payload.decls.len;
@@ -2306,6 +2318,20 @@ fn renderContainer(c: *Context, node: Node) !NodeIndex {
     };
     _ = try c.addToken(.r_brace, "}");
 
+    if (backing_int_expr) |rendered_backing_int| {
+        const span = try c.listToSpan(members);
+        return c.addNode(.{
+            .tag = if (trailing) .container_decl_arg_trailing else .container_decl_arg,
+            .main_token = kind_tok,
+            .data = .{ .node_and_extra = .{
+                rendered_backing_int,
+                try c.addExtra(std.zig.Ast.Node.SubRange{
+                    .start = span.start,
+                    .end = span.end,
+                }),
+            } },
+        });
+    }
     if (total_members == 0) {
         return c.addNode(.{
             .tag = .container_decl_two,
