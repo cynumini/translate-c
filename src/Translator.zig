@@ -107,6 +107,8 @@ mangle_count: u32 = 0,
 
 /// Table of declarations for enum, struct, union and typedef types.
 type_decls: std.AutoArrayHashMapUnmanaged(Node.Index, []const u8) = .empty,
+/// Table of cached result of typeIsOpaque for records.
+record_opaques: std.HashMapUnmanaged(QualType, bool, QualTypeHashContext, std.hash_map.default_max_load_percentage) = .empty,
 /// Table of record decls that have been demoted to opaques.
 opaque_demotes: std.HashMapUnmanaged(QualType, void, QualTypeHashContext, std.hash_map.default_max_load_percentage) = .empty,
 /// Table of unnamed enums and records that are child types of typedefs.
@@ -275,6 +277,7 @@ pub fn translate(options: Options) mem.Allocator.Error![]u8 {
         translator.alias_list.deinit(gpa);
         translator.global_names.deinit(gpa);
         translator.weak_global_names.deinit(gpa);
+        translator.record_opaques.deinit(gpa);
         translator.opaque_demotes.deinit(gpa);
         translator.unnamed_typedefs.deinit(gpa);
         translator.anonymous_record_field_names.deinit(gpa);
@@ -1240,7 +1243,7 @@ fn transType(t: *Translator, scope: *Scope, qt: QualType, source_loc: TokenIndex
                 .is_allowzero = false,
             };
             if (is_fn_proto or
-                t.typeIsOpaque(child_qt) or
+                try t.typeIsOpaque(child_qt) or
                 t.typeWasDemotedToOpaque(child_qt))
             {
                 const ptr = try ZigTag.single_pointer.create(t.arena, ptr_info);
@@ -1594,15 +1597,31 @@ fn transTypeInit(
 // Type helpers
 // ============
 
-fn typeIsOpaque(t: *Translator, qt: QualType) bool {
-    return switch (qt.base(t.comp).type) {
+fn typeIsOpaque(t: *Translator, qt: QualType) Error!bool {
+    const base = qt.base(t.comp);
+    return switch (base.type) {
         .void => true,
         .@"struct", .@"union" => |record_ty| {
-            if (record_ty.layout == null) return true;
-            for (record_ty.fields) |field| {
-                if (field.bit_width != .null) return true;
+            {
+                const res = try t.record_opaques.getOrPut(t.gpa, base.qt);
+                if (res.found_existing) return res.value_ptr.*;
+                res.value_ptr.* = false;
             }
-            return false;
+
+            const is_opaque = is_opaque: {
+                if (record_ty.layout == null) break :is_opaque true;
+                for (record_ty.fields) |field| {
+                    if (field.bit_width != .null) break :is_opaque true;
+                    if (try typeIsOpaque(t, field.qt)) break :is_opaque true;
+                }
+                break :is_opaque false;
+            };
+
+            if (is_opaque) {
+                t.record_opaques.getPtr(base.qt).?.* = true;
+            }
+
+            return is_opaque;
         },
         else => false,
     };
