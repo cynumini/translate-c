@@ -9,9 +9,9 @@ This branch tracks Zig 0.16.x. Other branches track other versions of Zig.
 
 Add `translate-c` to your `build.zig.zon` with this command:
 
-```sh-session
-$ zig fetch --save git+https://codeberg.org/ziglang/translate-c
-info: resolved to commit 1aa9ec052415feeaa0494190ae35a94849a24399
+```
+$ zig fetch --save git+https://codeberg.org/ziglang/translate-c#zig-0.16.x
+info: resolved to commit 42f630117deffd5318b4a6ceffbd366dd0af8cee
 ```
 
 Then, within your `build.zig`, write something like this:
