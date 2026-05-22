@@ -108,19 +108,17 @@ pub fn initInner(
         run.addArg(b.fmt("--target={s}", .{triple}));
     }
     if (options.link_libc) {
-        // If we're cross-compiling, we need to use Zig's libc directories.
-        //
-        // Currently calling into Zig's libc detection is also necessary for native targets other
-        // than Linux due to deficiencies in Aro's toolchains for non-Linux targets.
-        if (!options.target.query.isNative() or options.target.result.os.tag != .linux) {
-            run.addArg("-nostdlibinc"); // Aro should still check its builtin dir, but we're providing everything else
-            const libc = detectLibCDirs(b, &options.target);
-            for (libc.libc_include_dir_list) |include_dir| {
-                appendIncludeArg(run, "-isystem", .{ .cwd_relative = include_dir });
-            }
-            for (libc.libc_framework_dir_list) |framework_dir| {
-                appendIncludeArg(run, "-iframework", .{ .cwd_relative = framework_dir });
-            }
+        // Aro currently lacks a decent amount of libc coverage on all targets
+        // it seems, so we need to reach into Zig's to make sure everything is
+        // covered. Optimally, the situation improves to the point where we can
+        // restrict this to progressively fewer targets.
+        run.addArg("-nostdlibinc"); // Aro should still check its builtin dir, but we're providing everything else
+        const libc = detectLibCDirs(b, &options.target);
+        for (libc.libc_include_dir_list) |include_dir| {
+            appendIncludeArg(run, "-isystem", .{ .cwd_relative = include_dir });
+        }
+        for (libc.libc_framework_dir_list) |framework_dir| {
+            appendIncludeArg(run, "-iframework", .{ .cwd_relative = framework_dir });
         }
     } else {
         run.addArg("-nostdlibinc"); // Builtin headers should be included even when not linking libc
