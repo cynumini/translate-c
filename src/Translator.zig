@@ -106,6 +106,10 @@ global_scope: *Scope.Root,
 /// Running number used for creating new unique identifiers.
 mangle_count: u32 = 0,
 
+/// Table of record types lacking indices (and hence declarations) in the
+/// source tree. These are usually built-in types provided by the compiler.
+builtin_records: std.StringArrayHashMapUnmanaged(Node.Index) = .empty,
+
 /// Table of declarations for enum, struct, union and typedef types.
 type_decls: std.AutoArrayHashMapUnmanaged(Node.Index, []const u8) = .empty,
 /// Table of record decls that have been demoted to opaques.
@@ -272,6 +276,7 @@ pub fn translate(options: Options) mem.Allocator.Error![]u8 {
     };
     translator.global_scope.* = Scope.Root.init(&translator);
     defer {
+        translator.builtin_records.deinit(gpa);
         translator.type_decls.deinit(gpa);
         translator.alias_list.deinit(gpa);
         translator.global_names.deinit(gpa);
@@ -576,7 +581,7 @@ fn transRecordDecl(t: *Translator, scope: *Scope, record_qt: QualType) Error!voi
     };
 
     // See comment in transTypeDef
-    const decl_node = record_ty.decl_node.unpack().?;
+    const decl_node = try t.unwrapOrBuiltinRecordIndex(record_ty);
 
     if (t.type_decls.get(decl_node)) |_|
         return; // Avoid processing this decl twice
@@ -759,6 +764,27 @@ fn transRecordDecl(t: *Translator, scope: *Scope, record_qt: QualType) Error!voi
         try scope.appendNode(node);
         try bs.discardVariable(name);
     }
+}
+
+fn unwrapOrBuiltinRecordIndex(t: *Translator, record_ty: aro.Type.Record) Error!Node.Index {
+    return record_ty.decl_node.unpack() orelse {
+        const name = record_ty.name.lookup(t.comp);
+        return t.builtin_records.get(name) orelse {
+            const BuiltInIndex = struct {
+                // Currently, Aro's representation for null OptIndex entries is
+                // std.math.maxInt(u32), so we start our private indices at
+                // std.math.maxInt(u32) - 1 and decrease. This realistically should
+                // never encroach on the actual node IDs in the compilation tree.
+                var next: u32 = std.math.maxInt(u32) - 1;
+            };
+
+            assert(BuiltInIndex.next >= t.tree.nodes.len);
+            const next: Node.Index = @enumFromInt(BuiltInIndex.next);
+            try t.builtin_records.put(t.gpa, name, next);
+            BuiltInIndex.next -= 1;
+            return next;
+        };
+    };
 }
 
 fn transFnDecl(t: *Translator, scope: *Scope, function: Node.Function, decl_node: Node.Index) Error!void {
@@ -1273,7 +1299,7 @@ fn transType(t: *Translator, scope: *Scope, qt: QualType, source_loc: TokenIndex
                 if (t.weak_global_names.contains(record_ty.name.lookup(t.comp))) trans_scope = &t.global_scope.base;
             }
             try t.transRecordDecl(trans_scope, qt);
-            const name = t.type_decls.get(record_ty.decl_node.unpack().?).?;
+            const name = t.type_decls.get(try t.unwrapOrBuiltinRecordIndex(record_ty)).?;
             return ZigTag.identifier.create(t.arena, name);
         },
         .@"enum" => |enum_ty| {
