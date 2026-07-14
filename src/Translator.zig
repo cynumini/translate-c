@@ -774,7 +774,8 @@ fn transFnDecl(t: *Translator, scope: *Scope, function: Node.Function, decl_node
         try t.warn(scope, fn_decl_loc, "TODO {s} linkage ignored", .{@tagName(linkage)});
     }
 
-    const is_always_inline = has_body and t.tree.attr_map.getAttribute(decl_node, .always_inline) != null;
+    const has_always_inline = has_body and t.tree.attr_map.getAttribute(decl_node, .always_inline) != null;
+    const is_always_inline = has_always_inline and func_ty.cc == .default;
     const proto_ctx: FnProtoContext = .{
         .fn_name = fn_name,
         .is_always_inline = is_always_inline,
@@ -823,6 +824,10 @@ fn transFnDecl(t: *Translator, scope: *Scope, function: Node.Function, decl_node
         },
         error.OutOfMemory => |e| return e,
     };
+
+    if (has_always_inline and !is_always_inline) {
+        try t.warn(&t.global_scope.base, fn_decl_loc, "inline attribute ignored to preserve {s} calling convention", .{@tagName(proto_ctx.cc)});
+    }
 
     const proto_payload = proto_node.castTag(.func).?;
     if (!has_body) {
